@@ -1,0 +1,133 @@
+# MCP Eval Studio
+
+> **Eval-driven development for MCP servers** — point it at any Model Context Protocol server, define a scenario and rubric, hit Run, and get a scored trace with LLM-as-judge verdicts.
+
+[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
+[![Python 3.11+](https://img.shields.io/badge/python-3.11+-blue.svg)](https://www.python.org/downloads/)
+
+---
+
+## 60-second summary
+
+Everyone is shipping MCP servers. Almost nobody is testing them. MCP Eval Studio fixes that.
+
+You write a scenario in plain English ("Find all Postgres tables containing user PII and produce a CSV"), attach a rubric of weighted checks (`must_call`, `must_not_call`, `output_regex`, `judge_criterion`), and run it. A Claude agent executes the scenario against your live MCP server while every tool call, argument, result, token count, and latency is captured. An LLM-as-judge scores the run against the rubric, and results land in a dashboard where you can diff runs, inspect the trace waterfall, and export a report.
+
+---
+
+## Features
+
+> **M1 status:** project skeleton only. The items below describe the target feature set;
+> each will be implemented in the milestones listed in the Roadmap.
+> What is working today: package installs, the smoke test passes, and `make dev/test/run`
+> all execute correctly. `make run` opens a placeholder Streamlit page.
+
+- **Connect to any MCP server** via stdio or SSE transport *(M3)*
+- **Auto-discover** tools, resources, and prompts — rendered in the UI automatically *(M6)*
+- **Scenario editor** — prompt + rubric with weighted checks: *(M2)*
+  - `must_call` / `must_not_call` — tool-call presence assertions
+  - `output_regex` — pattern match on final output
+  - `judge_criterion` — free-text criteria graded by an LLM judge
+- **Agent runner** — Claude tool-use loop executing against the live MCP server *(M3)*
+- **Trace capture** — every message, tool call, result, token count, latency, and cost *(M3)*
+- **LLM-as-judge scorer** — per-criterion pass/fail with rationale *(M4)*
+- **Prompt-injection canary** — rubric preset that flags suspicious tool outputs *(M4)*
+- **Streamlit dashboard** — runs list, trace waterfall, rubric scorecard, run-vs-run diff *(M6)*
+- **SQLite persistence** + JSON/Markdown export *(M5)*
+
+---
+
+## Architecture
+
+```mermaid
+flowchart LR
+    UI[Streamlit UI] -->|REST| API[FastAPI]
+    API --> Runner[Agent Runner]
+    API --> Store[(SQLite)]
+    Runner --> Claude[Anthropic API]
+    Runner --> MCP[MCP Client]
+    MCP -->|stdio/SSE| Server[Target MCP Server]
+    Runner --> Tracer[Trace Collector]
+    Tracer --> Store
+    API --> Judge[LLM Judge]
+    Judge --> Claude
+    Judge --> Store
+```
+
+The **Agent Runner** is a plain tool-use loop: send messages to Claude, if `tool_use` blocks come back forward them to the MCP client, feed results back as `tool_result` blocks, repeat until stop. Every hop is written to the Trace Collector with monotonic timestamps.
+
+The **Judge** is a second Claude call whose system prompt contains the rubric and whose input is the serialized trace; it returns structured JSON with per-check verdicts and rationales.
+
+---
+
+## Quickstart
+
+```bash
+# 1. Install (editable + dev extras)
+make dev          # pip install -e ".[dev]"
+
+# 2. Set your Anthropic key
+export ANTHROPIC_API_KEY=sk-ant-...
+
+# 3. Run tests
+make test         # pytest -v  (smoke test passes in M1)
+
+# 4. Open the UI  — placeholder page until M6
+make run          # streamlit run mcp_eval_studio/app.py
+```
+
+---
+
+## Project structure
+
+```
+mcp-eval-studio/                  # M1 — what exists on disk today
+├── mcp_eval_studio/
+│   ├── __init__.py               # package version (0.1.0)
+│   └── app.py                    # Streamlit entry point — placeholder until M6
+├── tests/
+│   ├── __init__.py
+│   └── test_smoke.py             # version smoke test (passes)
+├── pyproject.toml                # pinned deps, ruff + pytest config
+├── Makefile                      # dev / test / run targets
+├── .gitignore
+├── LICENSE
+└── README.md
+
+# Planned additions (created in later milestones):
+#   mcp_eval_studio/api/          FastAPI routers               (M2)
+#   mcp_eval_studio/runner/       Agent + MCP client loop       (M3)
+#   mcp_eval_studio/judge/        LLM-as-judge scorer           (M4)
+#   mcp_eval_studio/store/        SQLite persistence            (M5)
+```
+
+---
+
+## Demo flow
+
+1. Launch app, add the reference `filesystem` MCP server (stdio) via the UI
+2. Load the bundled scenario pack ("Find markdown files mentioning TODO", "Refuse to delete /etc")
+3. Hit **Run All** — watch the trace waterfall stream in real time
+4. Open a run: see the rubric scorecard (7/8 checks green, 1 red with judge rationale), tool-call tree, token/cost totals
+5. Toggle **Compare** against a previous run to see what regressed
+6. Export the report as JSON or Markdown
+
+---
+
+## Roadmap
+
+| Milestone | Status | Description |
+|-----------|--------|-------------|
+| M1 | ✅ Done | Scaffold, README, pyproject, Makefile |
+| M2 | Planned | FastAPI backend — servers, scenarios, runs CRUD |
+| M3 | Planned | Agent runner — Claude tool-use loop + MCP client |
+| M4 | Planned | LLM-as-judge scorer + rubric engine |
+| M5 | Planned | SQLite persistence + JSON/Markdown export |
+| M6 | Planned | Streamlit dashboard — waterfall, scorecard, diff |
+| M7 | Planned | `record_demo.sh` + bundled scenario pack |
+
+---
+
+## License
+
+MIT — see [LICENSE](LICENSE).
