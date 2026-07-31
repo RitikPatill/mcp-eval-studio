@@ -17,14 +17,15 @@ You write a scenario in plain English ("Find all Postgres tables containing user
 
 ## Features
 
-> **M1 status:** project skeleton only. The items below describe the target feature set;
-> each will be implemented in the milestones listed in the Roadmap.
-> What is working today: package installs, the smoke test passes, and `make dev/test/run`
-> all execute correctly. `make run` opens a placeholder Streamlit page.
+> **M2 status:** MCP client wrapper is implemented. `mcp_eval_studio/client/` provides
+> `MCPClient` and `ServerConfig` — connect to any MCP server over stdio or SSE, discover
+> tools/resources/prompts, and call tools. Integration smoke tests against
+> `@modelcontextprotocol/server-filesystem` run when `npx` is on PATH (skipped otherwise).
+> Package installs, all tests pass, and `make dev/test/run` all execute correctly.
 
-- **Connect to any MCP server** via stdio or SSE transport *(M3)*
-- **Auto-discover** tools, resources, and prompts — rendered in the UI automatically *(M6)*
-- **Scenario editor** — prompt + rubric with weighted checks: *(M2)*
+- **Connect to any MCP server** via stdio or SSE transport *(M2 — done)*
+- **Auto-discover** tools, resources, and prompts — rendered in the UI automatically *(M2 client done; UI M6)*
+- **Scenario editor** — prompt + rubric with weighted checks: *(M4/M6)*
   - `must_call` / `must_not_call` — tool-call presence assertions
   - `output_regex` — pattern match on final output
   - `judge_criterion` — free-text criteria graded by an LLM judge
@@ -70,7 +71,7 @@ make dev          # pip install -e ".[dev]"
 export ANTHROPIC_API_KEY=sk-ant-...
 
 # 3. Run tests
-make test         # pytest -v  (smoke test passes in M1)
+make test         # pytest -v  (unit + integration tests; integration skips if npx absent)
 
 # 4. Open the UI  — placeholder page until M6
 make run          # streamlit run mcp_eval_studio/app.py
@@ -81,13 +82,18 @@ make run          # streamlit run mcp_eval_studio/app.py
 ## Project structure
 
 ```
-mcp-eval-studio/                  # M1 — what exists on disk today
+mcp-eval-studio/                  # M2 — what exists on disk today
 ├── mcp_eval_studio/
 │   ├── __init__.py               # package version (0.1.0)
-│   └── app.py                    # Streamlit entry point — placeholder until M6
+│   ├── app.py                    # Streamlit entry point — placeholder until M6
+│   └── client/                   # M2 — MCP client wrapper
+│       ├── __init__.py           # re-exports MCPClient, ServerConfig
+│       ├── models.py             # ServerConfig, TransportType (Pydantic)
+│       └── client.py             # MCPClient async context manager
 ├── tests/
 │   ├── __init__.py
-│   └── test_smoke.py             # version smoke test (passes)
+│   ├── test_smoke.py             # version smoke test (passes)
+│   └── test_mcp_client.py        # M2 integration tests (skip if npx absent)
 ├── pyproject.toml                # pinned deps, ruff + pytest config
 ├── Makefile                      # dev / test / run targets
 ├── .gitignore
@@ -95,7 +101,7 @@ mcp-eval-studio/                  # M1 — what exists on disk today
 └── README.md
 
 # Planned additions (created in later milestones):
-#   mcp_eval_studio/api/          FastAPI routers               (M2)
+#   mcp_eval_studio/api/          FastAPI routers               (M3)
 #   mcp_eval_studio/runner/       Agent + MCP client loop       (M3)
 #   mcp_eval_studio/judge/        LLM-as-judge scorer           (M4)
 #   mcp_eval_studio/store/        SQLite persistence            (M5)
@@ -119,8 +125,8 @@ mcp-eval-studio/                  # M1 — what exists on disk today
 | Milestone | Status | Description |
 |-----------|--------|-------------|
 | M1 | ✅ Done | Scaffold, README, pyproject, Makefile |
-| M2 | Planned | FastAPI backend — servers, scenarios, runs CRUD |
-| M3 | Planned | Agent runner — Claude tool-use loop + MCP client |
+| M2 | ✅ Done | MCP client wrapper — stdio/SSE, list tools/resources/prompts, call_tool |
+| M3 | Planned | Agent runner — Claude tool-use loop + FastAPI backend |
 | M4 | Planned | LLM-as-judge scorer + rubric engine |
 | M5 | Planned | SQLite persistence + JSON/Markdown export |
 | M6 | Planned | Streamlit dashboard — waterfall, scorecard, diff |
