@@ -17,11 +17,10 @@ You write a scenario in plain English ("Find all Postgres tables containing user
 
 ## Features
 
-> **M2 status:** MCP client wrapper is implemented. `mcp_eval_studio/client/` provides
-> `MCPClient` and `ServerConfig` — connect to any MCP server over stdio or SSE, discover
-> tools/resources/prompts, and call tools. Integration smoke tests against
-> `@modelcontextprotocol/server-filesystem` run when `npx` is on PATH (skipped otherwise).
-> Package installs, all tests pass, and `make dev/test/run` all execute correctly.
+> **M3 status:** Agent runner + trace capture implemented. `mcp_eval_studio/runner/` provides
+> `AgentRunner` (Claude tool-use loop against a live MCP server) and `Trace`/`TraceEvent` models.
+> `mcp_eval_studio/db.py` persists traces to SQLite via `aiosqlite`. All runner and DB tests
+> pass without real API calls. M2 MCP client wrapper still intact.
 
 - **Connect to any MCP server** via stdio or SSE transport *(M2 — done)*
 - **Auto-discover** tools, resources, and prompts — rendered in the UI automatically *(M2 client done; UI M6)*
@@ -29,12 +28,13 @@ You write a scenario in plain English ("Find all Postgres tables containing user
   - `must_call` / `must_not_call` — tool-call presence assertions
   - `output_regex` — pattern match on final output
   - `judge_criterion` — free-text criteria graded by an LLM judge
-- **Agent runner** — Claude tool-use loop executing against the live MCP server *(M3)*
-- **Trace capture** — every message, tool call, result, token count, latency, and cost *(M3)*
+- **Agent runner** — Claude tool-use loop executing against the live MCP server *(M3 — done)*
+- **Trace capture** — every message, tool call, result, token count, latency, and cost *(M3 — done)*
 - **LLM-as-judge scorer** — per-criterion pass/fail with rationale *(M4)*
 - **Prompt-injection canary** — rubric preset that flags suspicious tool outputs *(M4)*
+- **SQLite persistence** — `save_trace` / `load_trace` / `list_traces` backed by `aiosqlite` *(M3 — done)*
 - **Streamlit dashboard** — runs list, trace waterfall, rubric scorecard, run-vs-run diff *(M6)*
-- **SQLite persistence** + JSON/Markdown export *(M5)*
+- **JSON/Markdown export** *(M5)*
 
 ---
 
@@ -55,7 +55,7 @@ flowchart LR
     Judge --> Store
 ```
 
-The **Agent Runner** is a plain tool-use loop: send messages to Claude, if `tool_use` blocks come back forward them to the MCP client, feed results back as `tool_result` blocks, repeat until stop. Every hop is written to the Trace Collector with monotonic timestamps.
+The **Agent Runner** is a plain tool-use loop: send messages to Claude, if `tool_use` blocks come back forward them to the MCP client, feed results back as `tool_result` blocks, repeat until stop (or `max_iterations`). Every hop is written to the Trace Collector with wall-clock timestamps; per-hop latency is measured with a monotonic clock. Token counts and USD cost are accumulated across all iterations using a per-model pricing table.
 
 The **Judge** is a second Claude call whose system prompt contains the rubric and whose input is the serialized trace; it returns structured JSON with per-check verdicts and rationales.
 
@@ -82,18 +82,25 @@ make run          # streamlit run mcp_eval_studio/app.py
 ## Project structure
 
 ```
-mcp-eval-studio/                  # M2 — what exists on disk today
+mcp-eval-studio/                  # M3 — what exists on disk today
 ├── mcp_eval_studio/
 │   ├── __init__.py               # package version (0.1.0)
 │   ├── app.py                    # Streamlit entry point — placeholder until M6
-│   └── client/                   # M2 — MCP client wrapper
-│       ├── __init__.py           # re-exports MCPClient, ServerConfig
-│       ├── models.py             # ServerConfig, TransportType (Pydantic)
-│       └── client.py             # MCPClient async context manager
+│   ├── db.py                     # M3 — SQLite persistence (aiosqlite)
+│   ├── client/                   # M2 — MCP client wrapper
+│   │   ├── __init__.py           # re-exports MCPClient, ServerConfig
+│   │   ├── models.py             # ServerConfig, TransportType (Pydantic)
+│   │   └── client.py             # MCPClient async context manager
+│   └── runner/                   # M3 — Agent runner + trace capture
+│       ├── __init__.py           # re-exports AgentRunner, Trace, TraceEvent
+│       ├── models.py             # Trace, TraceEvent (Pydantic)
+│       └── runner.py             # AgentRunner: Claude tool-use loop + cost calc
 ├── tests/
 │   ├── __init__.py
 │   ├── test_smoke.py             # version smoke test (passes)
-│   └── test_mcp_client.py        # M2 integration tests (skip if npx absent)
+│   ├── test_mcp_client.py        # M2 integration tests (skip if npx absent)
+│   ├── test_runner.py            # M3 unit tests — runner (all mocked)
+│   └── test_db.py                # M3 unit tests — SQLite persistence
 ├── pyproject.toml                # pinned deps, ruff + pytest config
 ├── Makefile                      # dev / test / run targets
 ├── .gitignore
@@ -101,10 +108,9 @@ mcp-eval-studio/                  # M2 — what exists on disk today
 └── README.md
 
 # Planned additions (created in later milestones):
-#   mcp_eval_studio/api/          FastAPI routers               (M3)
-#   mcp_eval_studio/runner/       Agent + MCP client loop       (M3)
 #   mcp_eval_studio/judge/        LLM-as-judge scorer           (M4)
-#   mcp_eval_studio/store/        SQLite persistence            (M5)
+#   mcp_eval_studio/api/          FastAPI routers               (M5)
+#   mcp_eval_studio/ui/           Streamlit dashboard           (M6)
 ```
 
 ---
@@ -126,9 +132,9 @@ mcp-eval-studio/                  # M2 — what exists on disk today
 |-----------|--------|-------------|
 | M1 | ✅ Done | Scaffold, README, pyproject, Makefile |
 | M2 | ✅ Done | MCP client wrapper — stdio/SSE, list tools/resources/prompts, call_tool |
-| M3 | Planned | Agent runner — Claude tool-use loop + FastAPI backend |
+| M3 | ✅ Done | Agent runner — Claude tool-use loop + SQLite trace persistence |
 | M4 | Planned | LLM-as-judge scorer + rubric engine |
-| M5 | Planned | SQLite persistence + JSON/Markdown export |
+| M5 | Planned | FastAPI backend + JSON/Markdown export |
 | M6 | Planned | Streamlit dashboard — waterfall, scorecard, diff |
 | M7 | Planned | `record_demo.sh` + bundled scenario pack |
 
