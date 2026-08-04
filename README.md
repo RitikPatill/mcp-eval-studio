@@ -17,10 +17,12 @@ You write a scenario in plain English ("Find all Postgres tables containing user
 
 ## Features
 
-> **M3 status:** Agent runner + trace capture implemented. `mcp_eval_studio/runner/` provides
-> `AgentRunner` (Claude tool-use loop against a live MCP server) and `Trace`/`TraceEvent` models.
-> `mcp_eval_studio/db.py` persists traces to SQLite via `aiosqlite`. All runner and DB tests
-> pass without real API calls. M2 MCP client wrapper still intact.
+> **M4 status:** Rubric schema + deterministic evaluators implemented. `mcp_eval_studio/rubric/`
+> provides Pydantic v2 models (`Rubric`, `RubricCheck`, `EvalResult`, `CheckResult`) and a
+> synchronous `evaluate(trace, rubric) -> EvalResult` function that scores all non-judge checks
+> (`must_call`, `must_not_call`, `output_regex`, `output_contains`, `max_tool_calls`) against a
+> completed `Trace`. `judge_criterion` checks are parsed but deferred (`passed=None`) for the M5
+> LLM judge. 14 unit tests pass without any API calls.
 
 - **Connect to any MCP server** via stdio or SSE transport *(M2 — done)*
 - **Auto-discover** tools, resources, and prompts — rendered in the UI automatically *(M2 client done; UI M6)*
@@ -30,8 +32,9 @@ You write a scenario in plain English ("Find all Postgres tables containing user
   - `judge_criterion` — free-text criteria graded by an LLM judge
 - **Agent runner** — Claude tool-use loop executing against the live MCP server *(M3 — done)*
 - **Trace capture** — every message, tool call, result, token count, latency, and cost *(M3 — done)*
-- **LLM-as-judge scorer** — per-criterion pass/fail with rationale *(M4)*
-- **Prompt-injection canary** — rubric preset that flags suspicious tool outputs *(M4)*
+- **Rubric engine** — `evaluate(trace, rubric)` scores deterministic checks synchronously *(M4 — done)*
+- **LLM-as-judge scorer** — per-criterion pass/fail with rationale *(M5)*
+- **Prompt-injection canary** — rubric preset that flags suspicious tool outputs *(M5)*
 - **SQLite persistence** — `save_trace` / `load_trace` / `list_traces` backed by `aiosqlite` *(M3 — done)*
 - **Streamlit dashboard** — runs list, trace waterfall, rubric scorecard, run-vs-run diff *(M6)*
 - **JSON/Markdown export** *(M5)*
@@ -82,7 +85,7 @@ make run          # streamlit run mcp_eval_studio/app.py
 ## Project structure
 
 ```
-mcp-eval-studio/                  # M3 — what exists on disk today
+mcp-eval-studio/                  # M4 — what exists on disk today
 ├── mcp_eval_studio/
 │   ├── __init__.py               # package version (0.1.0)
 │   ├── app.py                    # Streamlit entry point — placeholder until M6
@@ -91,16 +94,21 @@ mcp-eval-studio/                  # M3 — what exists on disk today
 │   │   ├── __init__.py           # re-exports MCPClient, ServerConfig
 │   │   ├── models.py             # ServerConfig, TransportType (Pydantic)
 │   │   └── client.py             # MCPClient async context manager
-│   └── runner/                   # M3 — Agent runner + trace capture
-│       ├── __init__.py           # re-exports AgentRunner, Trace, TraceEvent
-│       ├── models.py             # Trace, TraceEvent (Pydantic)
-│       └── runner.py             # AgentRunner: Claude tool-use loop + cost calc
+│   ├── runner/                   # M3 — Agent runner + trace capture
+│   │   ├── __init__.py           # re-exports AgentRunner, Trace, TraceEvent
+│   │   ├── models.py             # Trace, TraceEvent (Pydantic)
+│   │   └── runner.py             # AgentRunner: Claude tool-use loop + cost calc
+│   └── rubric/                   # M4 — rubric schema + deterministic evaluators
+│       ├── __init__.py           # re-exports all public symbols
+│       ├── models.py             # CheckType, RubricCheck, Rubric, CheckResult, EvalResult
+│       └── evaluators.py         # evaluate(trace, rubric) -> EvalResult
 ├── tests/
 │   ├── __init__.py
 │   ├── test_smoke.py             # version smoke test (passes)
 │   ├── test_mcp_client.py        # M2 integration tests (skip if npx absent)
 │   ├── test_runner.py            # M3 unit tests — runner (all mocked)
-│   └── test_db.py                # M3 unit tests — SQLite persistence
+│   ├── test_db.py                # M3 unit tests — SQLite persistence
+│   └── test_rubric.py            # M4 unit tests — 14 checks, no API calls
 ├── pyproject.toml                # pinned deps, ruff + pytest config
 ├── Makefile                      # dev / test / run targets
 ├── .gitignore
@@ -108,7 +116,7 @@ mcp-eval-studio/                  # M3 — what exists on disk today
 └── README.md
 
 # Planned additions (created in later milestones):
-#   mcp_eval_studio/judge/        LLM-as-judge scorer           (M4)
+#   mcp_eval_studio/judge/        LLM-as-judge scorer           (M5)
 #   mcp_eval_studio/api/          FastAPI routers               (M5)
 #   mcp_eval_studio/ui/           Streamlit dashboard           (M6)
 ```
@@ -133,8 +141,8 @@ mcp-eval-studio/                  # M3 — what exists on disk today
 | M1 | ✅ Done | Scaffold, README, pyproject, Makefile |
 | M2 | ✅ Done | MCP client wrapper — stdio/SSE, list tools/resources/prompts, call_tool |
 | M3 | ✅ Done | Agent runner — Claude tool-use loop + SQLite trace persistence |
-| M4 | Planned | LLM-as-judge scorer + rubric engine |
-| M5 | Planned | FastAPI backend + JSON/Markdown export |
+| M4 | ✅ Done | Rubric schema (Pydantic) + deterministic evaluators |
+| M5 | Planned | LLM-as-judge scorer + FastAPI backend + JSON/Markdown export |
 | M6 | Planned | Streamlit dashboard — waterfall, scorecard, diff |
 | M7 | Planned | `record_demo.sh` + bundled scenario pack |
 
