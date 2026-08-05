@@ -5,6 +5,7 @@ from pathlib import Path
 
 import aiosqlite
 
+from mcp_eval_studio.rubric.models import EvalResult
 from mcp_eval_studio.runner.models import Trace, TraceEvent
 
 DB_PATH = Path("mcp_eval_studio.db")
@@ -25,10 +26,20 @@ CREATE TABLE IF NOT EXISTS traces (
 );
 """
 
+_CREATE_EVAL_RESULTS = """
+CREATE TABLE IF NOT EXISTS eval_results (
+    trace_id TEXT PRIMARY KEY,
+    rubric_name TEXT NOT NULL,
+    result_json TEXT NOT NULL,
+    evaluated_at TEXT NOT NULL
+);
+"""
+
 
 async def init_db(path: Path = DB_PATH) -> None:
     async with aiosqlite.connect(path) as db:
         await db.execute(_CREATE)
+        await db.execute(_CREATE_EVAL_RESULTS)
         await db.commit()
 
 
@@ -95,3 +106,35 @@ def _row_to_trace(row: aiosqlite.Row) -> Trace:
         stop_reason=row["stop_reason"],
         events=events,
     )
+
+
+async def save_eval_result(result: EvalResult, path: Path = DB_PATH) -> None:
+    async with aiosqlite.connect(path) as db:
+        await db.execute(_CREATE_EVAL_RESULTS)
+        await db.execute(
+            """
+            INSERT OR REPLACE INTO eval_results
+                (trace_id, rubric_name, result_json, evaluated_at)
+            VALUES (?, ?, ?, ?)
+            """,
+            (
+                result.trace_id,
+                result.rubric_name,
+                result.model_dump_json(),
+                result.evaluated_at,
+            ),
+        )
+        await db.commit()
+
+
+async def load_eval_result(trace_id: str, path: Path = DB_PATH) -> EvalResult | None:
+    async with aiosqlite.connect(path) as db:
+        await db.execute(_CREATE_EVAL_RESULTS)
+        db.row_factory = aiosqlite.Row
+        async with db.execute(
+            "SELECT result_json FROM eval_results WHERE trace_id = ?", (trace_id,)
+        ) as cur:
+            row = await cur.fetchone()
+    if row is None:
+        return None
+    return EvalResult.model_validate_json(row["result_json"])
