@@ -1,6 +1,7 @@
 """Streamlit dashboard for MCP Eval Studio."""
 from __future__ import annotations
 
+import json
 import os
 from typing import Any
 
@@ -349,6 +350,36 @@ def page_run_detail():
             with st.spinner("Running eval..."):
                 api_post(f"/runs/{trace_id}/eval", {"rubric": scenario_rubric})
             st.rerun()
+
+    # Export buttons
+    trace_dict = api_get(f"/runs/{trace_id}")
+    eval_dict = api_get(f"/runs/{trace_id}/eval") or {}
+    if trace_dict:
+        col_json, col_md = st.columns(2)
+
+        export_json = json.dumps({"trace": trace_dict, "eval": eval_dict}, indent=2)
+        col_json.download_button(
+            "⬇ Export JSON",
+            export_json,
+            file_name=f"run_{trace_id[:8]}.json",
+            mime="application/json",
+        )
+
+        from .report import render_markdown
+        from .runner.models import Trace as TraceModel
+        from .rubric.models import EvalResult as EvalResultModel
+
+        md = render_markdown(
+            TraceModel.model_validate(trace_dict),
+            EvalResultModel.model_validate(eval_dict) if eval_dict else None,
+            scenario_name=trace_dict.get("scenario_prompt", "")[:60],
+        )
+        col_md.download_button(
+            "⬇ Export Markdown",
+            md,
+            file_name=f"run_{trace_id[:8]}.md",
+            mime="text/markdown",
+        )
 
     # Trace waterfall
     st.subheader("Trace Waterfall")
