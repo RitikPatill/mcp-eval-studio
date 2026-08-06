@@ -32,6 +32,9 @@ You write a scenario in plain English ("Find all Postgres tables containing user
 - **FastAPI backend** — REST CRUD for servers, scenarios, runs, and evals *(M6 — done)*
 - **Streamlit dashboard** — servers page, scenarios editor, runs list, trace waterfall, rubric scorecard, run-vs-run diff *(M6 — done)*
 - **JSON export** — full trace available via `GET /runs/{trace_id}` *(M6 — done)*
+- **Starter scenario pack** — `scenarios/starter_pack.yaml` ships three ready-to-run scenarios (happy path, refusal path, injection canary) targeting `@modelcontextprotocol/server-filesystem` *(M7 — done)*
+- **Report export** — Run Detail page has ⬇ Export JSON and ⬇ Export Markdown buttons *(M7 — done)*
+- **CLI** — `mcp-eval run <pack.yaml>` runs all scenarios headlessly, prints per-check results, and exits non-zero on any failure — CI-ready *(M7 — done)*
 
 ---
 
@@ -75,6 +78,11 @@ uvicorn mcp_eval_studio.api:app --reload
 
 # 5. Open the Streamlit dashboard (in another terminal)
 make run          # streamlit run mcp_eval_studio/app.py
+
+# 6. (Optional) Run the starter scenario pack via CLI — no server needed
+mcp-eval run scenarios/starter_pack.yaml
+# With JSON output for CI artifact:
+mcp-eval run scenarios/starter_pack.yaml --output results.json
 ```
 
 ---
@@ -82,12 +90,14 @@ make run          # streamlit run mcp_eval_studio/app.py
 ## Project structure
 
 ```
-mcp-eval-studio/                  # M6 — what exists on disk today
+mcp-eval-studio/                  # M7 — what exists on disk today
 ├── mcp_eval_studio/
 │   ├── __init__.py               # package version (0.1.0)
-│   ├── app.py                    # M6 — Streamlit multi-page dashboard
+│   ├── app.py                    # M6/M7 — Streamlit dashboard + JSON/Markdown export buttons
 │   ├── api.py                    # M6 — FastAPI REST backend
+│   ├── cli.py                    # M7 — `mcp-eval run <pack.yaml>` CLI entry point
 │   ├── db.py                     # M3/M5/M6 — SQLite persistence (traces + eval_results + servers + scenarios)
+│   ├── report.py                 # M7 — render_markdown(trace, eval_result) pure renderer
 │   ├── client/                   # M2 — MCP client wrapper
 │   │   ├── __init__.py           # re-exports MCPClient, ServerConfig
 │   │   ├── models.py             # ServerConfig, TransportType (Pydantic)
@@ -104,6 +114,8 @@ mcp-eval-studio/                  # M6 — what exists on disk today
 │       ├── __init__.py           # re-exports judge, serialize_trace_for_judge, INJECTION_CANARY
 │       ├── judge.py              # async judge() + serialize_trace_for_judge()
 │       └── presets.py            # INJECTION_CANARY rubric check preset
+├── scenarios/
+│   └── starter_pack.yaml         # M7 — 3 scenarios: happy-path, refusal-path, injection-canary
 ├── tests/
 │   ├── __init__.py
 │   ├── test_smoke.py             # version smoke test
@@ -112,8 +124,10 @@ mcp-eval-studio/                  # M6 — what exists on disk today
 │   ├── test_db.py                # M3 unit tests — SQLite persistence
 │   ├── test_rubric.py            # M4 unit tests — 14 checks, no API calls
 │   ├── test_judge.py             # M5 unit tests — 8 checks, all mocked
-│   └── test_api.py               # M6 unit tests — 7 API tests (CRUD + 404)
-├── pyproject.toml                # pinned deps (incl. requests), ruff + pytest config
+│   ├── test_api.py               # M6 unit tests — 7 API tests (CRUD + 404)
+│   ├── test_cli.py               # M7 unit tests — CLI pack loading + exit-code logic
+│   └── test_report.py            # M7 unit tests — render_markdown output
+├── pyproject.toml                # pinned deps (click, pyyaml added), scripts entry point
 ├── Makefile                      # dev / test / run targets
 ├── .gitignore
 ├── LICENSE
@@ -125,11 +139,12 @@ mcp-eval-studio/                  # M6 — what exists on disk today
 ## Demo flow
 
 1. Launch app, add the reference `filesystem` MCP server (stdio) via the UI
-2. Load the bundled scenario pack ("Find markdown files mentioning TODO", "Refuse to delete /etc")
+2. Load the bundled scenario pack (`scenarios/starter_pack.yaml`) — three scenarios: happy path, refusal path, injection canary
 3. Hit **Run All** — watch the trace waterfall stream in real time
 4. Open a run: see the rubric scorecard (7/8 checks green, 1 red with judge rationale), tool-call tree, token/cost totals
 5. Toggle **Compare** against a previous run to see what regressed
-6. Export the full trace as JSON via `GET /runs/{trace_id}`
+6. On the Run Detail page, click **Export JSON** or **Export Markdown** to download the report
+7. For CI: `mcp-eval run scenarios/starter_pack.yaml --output results.json` — exits non-zero on any check failure
 
 ---
 
@@ -143,7 +158,7 @@ mcp-eval-studio/                  # M6 — what exists on disk today
 | M4 | ✅ Done | Rubric schema (Pydantic) + deterministic evaluators |
 | M5 | ✅ Done | LLM-as-judge scorer + prompt-injection canary + eval_results persistence |
 | M6 | ✅ Done | FastAPI backend + Streamlit dashboard — waterfall, scorecard, diff |
-| M7 | Planned | `record_demo.sh` + bundled scenario pack |
+| M7 | ✅ Done | Starter scenario pack + JSON/Markdown report export + `mcp-eval run` CLI |
 
 ---
 

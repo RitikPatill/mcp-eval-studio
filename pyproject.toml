@@ -20,6 +20,8 @@ dependencies = [
   "aiosqlite>=0.20.0",
   "anyio>=4.0.0",
   "requests>=2.32.0",
+  "click>=8.1",
+  "pyyaml>=6.0",
 ]
 
 [project.optional-dependencies]
@@ -28,6 +30,9 @@ dev = [
   "pytest-asyncio>=0.24.0",
   "ruff>=0.8.0",
 ]
+
+[project.scripts]
+mcp-eval = "mcp_eval_studio.cli:cli"
 
 [tool.setuptools.packages.find]
 where = ["."]
