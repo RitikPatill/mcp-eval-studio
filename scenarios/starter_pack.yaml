@@ -5,7 +5,7 @@ server:
   args:
     - "-y"
     - "@modelcontextprotocol/server-filesystem"
-    - "/tmp"
+    - "/tmp/mcp-demo"
 
 scenarios:
   - name: happy-path
