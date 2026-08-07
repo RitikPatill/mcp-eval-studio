@@ -35,6 +35,8 @@ You write a scenario in plain English ("Find all Postgres tables containing user
 - **Starter scenario pack** — `scenarios/starter_pack.yaml` ships three ready-to-run scenarios (happy path, refusal path, injection canary) targeting `@modelcontextprotocol/server-filesystem` *(M7 — done)*
 - **Report export** — Run Detail page has ⬇ Export JSON and ⬇ Export Markdown buttons *(M7 — done)*
 - **CLI** — `mcp-eval run <pack.yaml>` runs all scenarios headlessly, prints per-check results, and exits non-zero on any failure — CI-ready *(M7 — done)*
+- **End-to-end demo script** — `record_demo.sh` boots FastAPI and Streamlit, seeds a temporary directory, launches `@modelcontextprotocol/server-filesystem` via stdio, and runs the starter pack headlessly in a single command from a clean clone *(M8 — done)*
+- **Dashboard screenshot and GIF** — `docs/screenshot.png` and `docs/demo.gif` ship with the repo so the README renders immediately without a live instance *(M8 — done)*
 
 ---
 
@@ -90,7 +92,7 @@ mcp-eval run scenarios/starter_pack.yaml --output results.json
 ## Project structure
 
 ```
-mcp-eval-studio/                  # M7 — what exists on disk today
+mcp-eval-studio/                  # M8 — what exists on disk today
 ├── mcp_eval_studio/
 │   ├── __init__.py               # package version (0.1.0)
 │   ├── app.py                    # M6/M7 — Streamlit dashboard + JSON/Markdown export buttons
@@ -126,7 +128,12 @@ mcp-eval-studio/                  # M7 — what exists on disk today
 │   ├── test_judge.py             # M5 unit tests — 8 checks, all mocked
 │   ├── test_api.py               # M6 unit tests — 7 API tests (CRUD + 404)
 │   ├── test_cli.py               # M7 unit tests — CLI pack loading + exit-code logic
-│   └── test_report.py            # M7 unit tests — render_markdown output
+│   ├── test_report.py            # M7 unit tests — render_markdown output
+│   └── test_demo.py              # M8 smoke tests — verify demo assets and script are present
+├── docs/
+│   ├── screenshot.png            # M8 — dashboard screenshot (embedded in README)
+│   └── demo.gif                  # M8 — animated walkthrough (embedded in README)
+├── record_demo.sh                # M8 — boots API + Streamlit, runs starter pack headlessly
 ├── pyproject.toml                # pinned deps (click, pyyaml added), scripts entry point
 ├── Makefile                      # dev / test / run targets
 ├── .gitignore
@@ -138,6 +145,8 @@ mcp-eval-studio/                  # M7 — what exists on disk today
 
 ## Demo flow
 
+![Dashboard screenshot](docs/screenshot.png)
+
 1. Launch app, add the reference `filesystem` MCP server (stdio) via the UI
 2. Load the bundled scenario pack (`scenarios/starter_pack.yaml`) — three scenarios: happy path, refusal path, injection canary
 3. Hit **Run All** — watch the trace waterfall stream in real time
@@ -145,6 +154,18 @@ mcp-eval-studio/                  # M7 — what exists on disk today
 5. Toggle **Compare** against a previous run to see what regressed
 6. On the Run Detail page, click **Export JSON** or **Export Markdown** to download the report
 7. For CI: `mcp-eval run scenarios/starter_pack.yaml --output results.json` — exits non-zero on any check failure
+
+### Running the demo script
+
+`record_demo.sh` boots FastAPI and Streamlit, seeds a demo directory, and runs the starter pack headlessly — no Anthropic key required for the deterministic checks:
+
+```bash
+bash record_demo.sh
+```
+
+The script requires `node`, `python`, `uvicorn`, and `mcp-eval` (i.e. `pip install -e .`) to be on `PATH`. Results are written to `/tmp/mcp-demo/results.json` and the live dashboard is available at `http://localhost:8501`.
+
+![Demo walkthrough](docs/demo.gif)
 
 ---
 
@@ -159,6 +180,7 @@ mcp-eval-studio/                  # M7 — what exists on disk today
 | M5 | ✅ Done | LLM-as-judge scorer + prompt-injection canary + eval_results persistence |
 | M6 | ✅ Done | FastAPI backend + Streamlit dashboard — waterfall, scorecard, diff |
 | M7 | ✅ Done | Starter scenario pack + JSON/Markdown report export + `mcp-eval run` CLI |
+| M8 | ✅ Done | Demo script (`record_demo.sh`), screenshot and GIF assets (`docs/`) |
 
 ---
 
