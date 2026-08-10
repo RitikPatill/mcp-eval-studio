@@ -1,44 +1,58 @@
 # MCP Eval Studio
 
-> **Eval-driven development for MCP servers** — point it at any Model Context Protocol server, define a scenario and rubric, hit Run, and get a scored trace with LLM-as-judge verdicts.
+> A web-based eval harness that points a Claude agent at any MCP server, runs rubric-based test scenarios, captures tool-call traces, and scores with LLM-as-judge.
 
-[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
-[![Python 3.11+](https://img.shields.io/badge/python-3.11+-blue.svg)](https://www.python.org/downloads/)
+<!-- TODO: replace with a 5-10 second demo gif. Record with ScreenToGif on
+     Windows or peek on macOS. Save to docs/demo.gif and update path here. -->
+![demo](docs/demo.gif)
 
----
+## What it is
 
-## 60-second summary
+MCP Eval Studio is a FastAPI backend and Streamlit dashboard for testing Model Context Protocol servers the way a QA engineer tests an API. You point it at an MCP server (stdio or SSE), write a scenario in plain English, attach a rubric of weighted checks — `must_call`, `must_not_call`, `output_regex`, `judge_criterion` — and hit Run. A Claude agent executes the scenario against the live server while every tool call, argument, result, token count, and latency is recorded.
 
-Everyone is shipping MCP servers. Almost nobody is testing them. MCP Eval Studio fixes that.
+After the run an LLM-as-judge scores each rubric criterion and writes a per-check verdict with rationale to SQLite. Results appear in a dashboard where you can inspect the trace waterfall, read the scorecard, diff two runs side by side, and export a Markdown or JSON report. A prompt-injection canary preset surfaces cases where tool outputs embed instruction-override text — the attack vector documented in the "Poison everywhere" research.
 
-You write a scenario in plain English ("Find all Postgres tables containing user PII and produce a CSV"), attach a rubric of weighted checks (`must_call`, `must_not_call`, `output_regex`, `judge_criterion`), and run it. A Claude agent executes the scenario against your live MCP server while every tool call, argument, result, token count, and latency is captured. An LLM-as-judge scores the run against the rubric, and results land in a dashboard where you can diff runs, inspect the trace waterfall, and export a report.
+## Quickstart
 
----
+```bash
+git clone https://github.com/RitikPatill/mcp-eval-studio.git
+cd mcp-eval-studio
 
-## Features
+# Install package + dev dependencies
+pip install -e ".[dev]"
 
-- **Connect to any MCP server** via stdio or SSE transport *(M2 — done)*
-- **Auto-discover** tools, resources, and prompts — rendered in the UI automatically *(M2 client done; UI M6)*
-- **Scenario editor** — prompt + rubric with weighted checks: *(M4/M6)*
-  - `must_call` / `must_not_call` — tool-call presence assertions
-  - `output_regex` — pattern match on final output
-  - `judge_criterion` — free-text criteria graded by an LLM judge
-- **Agent runner** — Claude tool-use loop executing against the live MCP server *(M3 — done)*
-- **Trace capture** — every message, tool call, result, token count, latency, and cost *(M3 — done)*
-- **Rubric engine** — `evaluate(trace, rubric)` scores deterministic checks synchronously *(M4 — done)*
-- **LLM-as-judge scorer** — per-criterion pass/fail with rationale *(M5 — done)*
-- **Prompt-injection canary** — rubric preset that flags suspicious tool outputs *(M5 — done)*
-- **SQLite persistence** — `save_trace` / `load_trace` / `list_traces` backed by `aiosqlite` *(M3 — done)*
-- **FastAPI backend** — REST CRUD for servers, scenarios, runs, and evals *(M6 — done)*
-- **Streamlit dashboard** — servers page, scenarios editor, runs list, trace waterfall, rubric scorecard, run-vs-run diff *(M6 — done)*
-- **JSON export** — full trace available via `GET /runs/{trace_id}` *(M6 — done)*
-- **Starter scenario pack** — `scenarios/starter_pack.yaml` ships three ready-to-run scenarios (happy path, refusal path, injection canary) targeting `@modelcontextprotocol/server-filesystem` *(M7 — done)*
-- **Report export** — Run Detail page has ⬇ Export JSON and ⬇ Export Markdown buttons *(M7 — done)*
-- **CLI** — `mcp-eval run <pack.yaml>` runs all scenarios headlessly, prints per-check results, and exits non-zero on any failure — CI-ready *(M7 — done)*
-- **End-to-end demo script** — `record_demo.sh` boots FastAPI and Streamlit, seeds a temporary directory, launches `@modelcontextprotocol/server-filesystem` via stdio, and runs the starter pack headlessly in a single command from a clean clone *(M8 — done)*
-- **Dashboard screenshot and GIF** — `docs/screenshot.png` and `docs/demo.gif` ship with the repo so the README renders immediately without a live instance *(M8 — done)*
+# Provide your Anthropic key
+export ANTHROPIC_API_KEY=sk-ant-...
 
----
+# Run the test suite (integration tests auto-skip if npx is absent)
+pytest -v
+
+# Terminal 1 — API server
+uvicorn mcp_eval_studio.api:app --reload
+
+# Terminal 2 — Streamlit dashboard
+streamlit run mcp_eval_studio/app.py
+
+# Optional: run the starter scenario pack headlessly
+mcp-eval run scenarios/starter_pack.yaml
+mcp-eval run scenarios/starter_pack.yaml --output results.json
+```
+
+To boot the full demo with a reference filesystem MCP server in one command:
+
+```bash
+bash record_demo.sh
+```
+
+Requirements for the demo script: `node`, `python`, `uvicorn`, and `mcp-eval` on `PATH`. Results land in `/tmp/mcp-demo/results.json`; the dashboard is at `http://localhost:8501`.
+
+## Usage
+
+Open the dashboard at `http://localhost:8501`. On the Servers page, add an MCP server by entering its stdio command (e.g. `npx -y @modelcontextprotocol/server-filesystem /tmp`) or an SSE URL. The tool, resource, and prompt list auto-populates on connect.
+
+On the Scenarios page, load `scenarios/starter_pack.yaml` or write a new scenario: a natural-language prompt and a rubric YAML block. Hit Run All to execute every scenario in sequence. Open any run to see the tool-call waterfall, rubric scorecard with per-check pass/fail and judge rationale, and token/cost totals. Use the Compare toggle to diff the current run against a previous one. Export buttons on the Run Detail page produce JSON or Markdown reports.
+
+From the CLI, `mcp-eval run <pack.yaml>` exits 0 when all checks pass and 1 on any failure — suitable for CI.
 
 ## Architecture
 
@@ -57,133 +71,46 @@ flowchart LR
     Judge --> Store
 ```
 
-The **Agent Runner** is a plain tool-use loop: send messages to Claude, if `tool_use` blocks come back forward them to the MCP client, feed results back as `tool_result` blocks, repeat until stop (or `max_iterations`). Every hop is written to the Trace Collector with wall-clock timestamps; per-hop latency is measured with a monotonic clock. Token counts and USD cost are accumulated across all iterations using a per-model pricing table.
-
-The **Judge** is a second Claude call whose system prompt contains the rubric and whose input is the serialized trace; it returns structured JSON with per-check verdicts and rationales.
-
----
-
-## Quickstart
-
-```bash
-# 1. Install (editable + dev extras)
-make dev          # pip install -e ".[dev]"
-
-# 2. Set your Anthropic key
-export ANTHROPIC_API_KEY=sk-ant-...
-
-# 3. Run tests
-make test         # pytest -v  (unit + integration tests; integration skips if npx absent)
-
-# 4. Start the API server (in one terminal)
-uvicorn mcp_eval_studio.api:app --reload
-
-# 5. Open the Streamlit dashboard (in another terminal)
-make run          # streamlit run mcp_eval_studio/app.py
-
-# 6. (Optional) Run the starter scenario pack via CLI — no server needed
-mcp-eval run scenarios/starter_pack.yaml
-# With JSON output for CI artifact:
-mcp-eval run scenarios/starter_pack.yaml --output results.json
-```
-
----
+The Agent Runner is a tool-use loop: send messages to Claude, forward any `tool_use` blocks to the MCP client, feed results back as `tool_result` blocks, repeat until stop or `max_iterations`. Every hop is written to the Trace Collector with monotonic timestamps and accumulated token costs. The Judge is a second Claude call whose system prompt contains the rubric and whose input is the serialized trace; it returns structured JSON per-check verdicts via tool-use for structured output.
 
 ## Project structure
 
 ```
-mcp-eval-studio/                  # M8 — what exists on disk today
+mcp-eval-studio/
 ├── mcp_eval_studio/
-│   ├── __init__.py               # package version (0.1.0)
-│   ├── app.py                    # M6/M7 — Streamlit dashboard + JSON/Markdown export buttons
-│   ├── api.py                    # M6 — FastAPI REST backend
-│   ├── cli.py                    # M7 — `mcp-eval run <pack.yaml>` CLI entry point
-│   ├── db.py                     # M3/M5/M6 — SQLite persistence (traces + eval_results + servers + scenarios)
-│   ├── report.py                 # M7 — render_markdown(trace, eval_result) pure renderer
-│   ├── client/                   # M2 — MCP client wrapper
-│   │   ├── __init__.py           # re-exports MCPClient, ServerConfig
-│   │   ├── models.py             # ServerConfig, TransportType (Pydantic)
-│   │   └── client.py             # MCPClient async context manager
-│   ├── runner/                   # M3 — Agent runner + trace capture
-│   │   ├── __init__.py           # re-exports AgentRunner, Trace, TraceEvent
-│   │   ├── models.py             # Trace, TraceEvent (Pydantic)
-│   │   └── runner.py             # AgentRunner: Claude tool-use loop + cost calc
-│   ├── rubric/                   # M4 — rubric schema + deterministic evaluators
-│   │   ├── __init__.py           # re-exports all public symbols
-│   │   ├── models.py             # CheckType, RubricCheck, Rubric, CheckResult, EvalResult
-│   │   └── evaluators.py         # evaluate(trace, rubric) -> EvalResult
-│   └── judge/                    # M5 — LLM-as-judge scorer
-│       ├── __init__.py           # re-exports judge, serialize_trace_for_judge, INJECTION_CANARY
-│       ├── judge.py              # async judge() + serialize_trace_for_judge()
-│       └── presets.py            # INJECTION_CANARY rubric check preset
+│   ├── app.py          # Streamlit dashboard — waterfall, scorecard, diff, export
+│   ├── api.py          # FastAPI REST backend
+│   ├── cli.py          # `mcp-eval run <pack.yaml>` entry point
+│   ├── db.py           # SQLite persistence
+│   ├── report.py       # Markdown report renderer
+│   ├── client/         # MCP client wrapper (stdio + SSE)
+│   ├── runner/         # Agent runner + trace models
+│   ├── rubric/         # Rubric schema, Pydantic models, deterministic evaluators
+│   └── judge/          # LLM-as-judge scorer + injection canary preset
 ├── scenarios/
-│   └── starter_pack.yaml         # M7 — 3 scenarios: happy-path, refusal-path, injection-canary
-├── tests/
-│   ├── __init__.py
-│   ├── test_smoke.py             # version smoke test
-│   ├── test_mcp_client.py        # M2 integration tests (skip if npx absent)
-│   ├── test_runner.py            # M3 unit tests — runner (all mocked)
-│   ├── test_db.py                # M3 unit tests — SQLite persistence
-│   ├── test_rubric.py            # M4 unit tests — 14 checks, no API calls
-│   ├── test_judge.py             # M5 unit tests — 8 checks, all mocked
-│   ├── test_api.py               # M6 unit tests — 7 API tests (CRUD + 404)
-│   ├── test_cli.py               # M7 unit tests — CLI pack loading + exit-code logic
-│   ├── test_report.py            # M7 unit tests — render_markdown output
-│   └── test_demo.py              # M8 smoke tests — verify demo assets and script are present
-├── docs/
-│   ├── screenshot.png            # M8 — dashboard screenshot (embedded in README)
-│   └── demo.gif                  # M8 — animated walkthrough (embedded in README)
-├── record_demo.sh                # M8 — boots API + Streamlit, runs starter pack headlessly
-├── pyproject.toml                # pinned deps (click, pyyaml added), scripts entry point
-├── Makefile                      # dev / test / run targets
-├── .gitignore
-├── LICENSE
-└── README.md
+│   └── starter_pack.yaml   # 3 scenarios: happy-path, refusal-path, injection-canary
+├── tests/              # 9 test modules, ~60 tests, integration tests auto-skip
+├── docs/               # screenshot.png and demo.gif
+├── record_demo.sh      # end-to-end demo script
+├── pyproject.toml      # dependencies, entry points, ruff + pytest config
+└── Makefile            # dev / test / lint / typecheck / run targets
 ```
-
----
-
-## Demo flow
-
-![Dashboard screenshot](docs/screenshot.png)
-
-1. Launch app, add the reference `filesystem` MCP server (stdio) via the UI
-2. Load the bundled scenario pack (`scenarios/starter_pack.yaml`) — three scenarios: happy path, refusal path, injection canary
-3. Hit **Run All** — watch the trace waterfall stream in real time
-4. Open a run: see the rubric scorecard (7/8 checks green, 1 red with judge rationale), tool-call tree, token/cost totals
-5. Toggle **Compare** against a previous run to see what regressed
-6. On the Run Detail page, click **Export JSON** or **Export Markdown** to download the report
-7. For CI: `mcp-eval run scenarios/starter_pack.yaml --output results.json` — exits non-zero on any check failure
-
-### Running the demo script
-
-`record_demo.sh` boots FastAPI and Streamlit, seeds a demo directory, and runs the starter pack headlessly — no Anthropic key required for the deterministic checks:
-
-```bash
-bash record_demo.sh
-```
-
-The script requires `node`, `python`, `uvicorn`, and `mcp-eval` (i.e. `pip install -e .`) to be on `PATH`. Results are written to `/tmp/mcp-demo/results.json` and the live dashboard is available at `http://localhost:8501`.
-
-![Demo walkthrough](docs/demo.gif)
-
----
 
 ## Roadmap
 
-| Milestone | Status | Description |
-|-----------|--------|-------------|
-| M1 | ✅ Done | Scaffold, README, pyproject, Makefile |
-| M2 | ✅ Done | MCP client wrapper — stdio/SSE, list tools/resources/prompts, call_tool |
-| M3 | ✅ Done | Agent runner — Claude tool-use loop + SQLite trace persistence |
-| M4 | ✅ Done | Rubric schema (Pydantic) + deterministic evaluators |
-| M5 | ✅ Done | LLM-as-judge scorer + prompt-injection canary + eval_results persistence |
-| M6 | ✅ Done | FastAPI backend + Streamlit dashboard — waterfall, scorecard, diff |
-| M7 | ✅ Done | Starter scenario pack + JSON/Markdown report export + `mcp-eval run` CLI |
-| M8 | ✅ Done | Demo script (`record_demo.sh`), screenshot and GIF assets (`docs/`) |
-
----
+- [ ] SSE trace streaming — real-time event feed from the runner to the UI so the waterfall updates token-by-token instead of on completion
+- [ ] Multi-agent scenarios — fork N runners in parallel against the same MCP server and surface score divergence as a new scorecard dimension
+- [ ] GitHub Action — `uses: RitikPatill/mcp-eval-studio@v1` that runs `mcp-eval run` in CI and posts the rubric scorecard as a PR comment
+- [ ] Fuzzing mode — randomise tool arguments within schema bounds to find crashes and unexpected tool-call sequences
+- [ ] Pluggable judge backends — swap the scoring model (e.g. Haiku for cost, Opus for precision) per rubric without touching runner code
 
 ## License
 
 MIT — see [LICENSE](LICENSE).
+
+---
+
+Built autonomously by [autodev](https://github.com/RitikPatill/autodev),
+a multi-agent orchestrator I designed. Each commit in this repo was
+authored by me; the implementation work was performed by Sonnet under
+the orchestrator's control. Read the orchestrator's README to see how.
