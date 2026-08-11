@@ -1,5 +1,9 @@
 # MCP Eval Studio
 
+
+> **Video walkthrough:** https://youtu.be/Wv9Vbx1k2NA
+> **60-second overview:** https://youtu.be/zP4OpZfykcY
+
 > A web-based eval harness that points a Claude agent at any MCP server, runs rubric-based test scenarios, captures tool-call traces, and scores with LLM-as-judge.
 
 <!-- TODO: replace with a 5-10 second demo gif. Record with ScreenToGif on
